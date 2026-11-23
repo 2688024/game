@@ -1,0 +1,482 @@
+<!DOCTYPE html>
+<html lang="ko">
+
+<head>
+    <meta charset="UTF-8">
+    <title>RPG 이동 - 보석 찾기 퀘스트</title>
+    <style>
+        body {
+            text-align: center;
+            font-family: Arial, sans-serif;
+        }
+
+        canvas {
+            border: 2px solid black;
+        }
+    </style>
+</head>
+
+<body>
+    <h1>RPG 보석 찾기</h1>
+
+    <p>
+        방향키: 이동 / NPC 근처에서 Space: 대화 /
+        Y: 수락 / N: 거부 / G: 보석 버리기 / R: 다시 시작
+    </p>
+
+    <canvas id="gameCanvas" width="640" height="480"></canvas>
+
+    <script>
+        // 캔버스 설정
+        const canvas = document.getElementById("gameCanvas");
+        const ctx = canvas.getContext("2d");
+
+        const tileSize = 40;
+
+        // 게임 상태
+        let gameClear = false;
+
+        // 맵 설정
+        // 0: 길, 1: 벽, 2: 물
+        const map = [
+            [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1],
+            [1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 1],
+            [1, 0, 0, 0, 1, 1, 1, 0, 0, 0, 1, 1, 0, 0, 0, 1],
+            [1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1],
+            [1, 0, 0, 0, 1, 0, 0, 0, 2, 0, 1, 0, 0, 0, 0, 1],
+            [1, 0, 1, 1, 1, 0, 0, 0, 0, 0, 1, 1, 1, 0, 0, 1],
+            [1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1],
+            [1, 0, 0, 2, 0, 0, 1, 1, 1, 1, 1, 0, 0, 0, 0, 1],
+            [1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 1],
+            [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+        ];
+
+        // 맵 그리기
+        function drawMap() {
+            for (let row = 0; row < map.length; row++) {
+                for (let col = 0; col < map[row].length; col++) {
+
+                    const tile = map[row][col];
+
+                    if (tile === 0) ctx.fillStyle = "#7ac943";
+                    if (tile === 1) ctx.fillStyle = "#5a3a1a";
+                    if (tile === 2) ctx.fillStyle = "#3498db";
+
+                    ctx.fillRect(
+                        col * tileSize,
+                        row * tileSize,
+                        tileSize,
+                        tileSize
+                    );
+
+                    ctx.strokeStyle = "#777";
+                    ctx.strokeRect(
+                        col * tileSize,
+                        row * tileSize,
+                        tileSize,
+                        tileSize
+                    );
+                }
+            }
+        }
+
+        // NPC 설정
+        const npc = {
+            x: 480,
+            y: 280,
+            width: 32,
+            height: 32
+        };
+
+        // NPC 그리기
+        function drawNPC() {
+
+            ctx.fillStyle = "purple";
+            ctx.fillRect(npc.x, npc.y, npc.width, npc.height);
+
+            ctx.fillStyle = "white";
+            ctx.fillRect(npc.x + 7, npc.y + 8, 5, 5);
+            ctx.fillRect(npc.x + 20, npc.y + 8, 5, 5);
+
+            if (isNearNpc() && !gameClear) {
+                ctx.fillStyle = "black";
+                ctx.font = "14px Arial";
+                ctx.fillText("Space", npc.x - 5, npc.y - 8);
+            }
+        }
+
+        // 플레이어 설정
+        const player = {
+            x: 80,
+            y: 80,
+            width: 28,
+            height: 28,
+            speed: 4
+        };
+
+        // 플레이어 그리기
+        function drawPlayer() {
+
+            ctx.fillStyle = "red";
+            ctx.fillRect(
+                player.x,
+                player.y,
+                player.width,
+                player.height
+            );
+
+            ctx.fillStyle = "white";
+            ctx.fillRect(player.x + 6, player.y + 8, 5, 5);
+            ctx.fillRect(player.x + 17, player.y + 8, 5, 5);
+        }
+
+        // 키 상태 저장
+        const keys = {};
+
+        // 퀘스트 변수
+        let questStarted = false;
+        let gemCount = 0;
+        let showDialog = false;
+        let message = "";
+
+        let questAccepted = false;
+        let questDeclined = false;
+
+        let dialogType = "";
+
+        // 보석 설정
+        const gems = [
+            { x: 140, y: 300, taken: false },
+            { x: 340, y: 180, taken: false },
+            { x: 580, y: 60, taken: false }
+        ];
+
+        // 키보드 이벤트
+        document.addEventListener("keydown", function (event) {
+
+            keys[event.key] = true;
+
+            if (event.key.startsWith("Arrow") || event.code === "Space") {
+                event.preventDefault();
+            }
+
+            if (event.repeat) return;
+
+            // Space: NPC 대화
+            if (event.code === "Space") {
+                talkToNPC();
+            }
+
+            // R: 게임 다시 시작
+            if (event.key.toLowerCase() === "r") {
+                location.reload();
+            }
+
+            // G: 보석 버리기
+            if (event.key.toLowerCase() === "g") {
+                dropGem();
+            }
+
+            // 퀘스트 선택
+            if (showDialog && dialogType === "choice") {
+
+                // Y: 퀘스트 수락
+                if (event.key.toLowerCase() === "y") {
+
+                    questStarted = true;
+                    questAccepted = true;
+                    questDeclined = false;
+
+                    message = "고마워! 보석 3개를 모아 줘!";
+                    dialogType = "normal";
+                }
+
+                // N: 퀘스트 거부
+                if (event.key.toLowerCase() === "n") {
+
+                    questDeclined = true;
+
+                    message = "아쉽네... 마음이 바뀌면 다시 와!";
+                    dialogType = "normal";
+                }
+            }
+        });
+
+        // 키보드에서 손을 뗐을 때
+        document.addEventListener("keyup", function (event) {
+            keys[event.key] = false;
+        });
+
+        // 플레이어 이동
+        function movePlayer() {
+
+            if (showDialog || gameClear) return;
+
+            let nextX = player.x;
+            let nextY = player.y;
+
+            if (keys["ArrowLeft"]) nextX -= player.speed;
+            if (keys["ArrowRight"]) nextX += player.speed;
+            if (keys["ArrowUp"]) nextY -= player.speed;
+            if (keys["ArrowDown"]) nextY += player.speed;
+
+            if (!isWall(nextX, player.y)) player.x = nextX;
+            if (!isWall(player.x, nextY)) player.y = nextY;
+        }
+
+        // 벽 충돌 확인
+        function isWall(x, y) {
+
+            const left = Math.floor(x / tileSize);
+            const right = Math.floor((x + player.width - 1) / tileSize);
+            const top = Math.floor(y / tileSize);
+            const bottom = Math.floor((y + player.height - 1) / tileSize);
+
+            if (
+                left < 0 ||
+                right >= map[0].length ||
+                top < 0 ||
+                bottom >= map.length
+            ) {
+                return true;
+            }
+
+            return map[top][left] === 1
+                || map[top][right] === 1
+                || map[bottom][left] === 1
+                || map[bottom][right] === 1;
+        }
+
+        // NPC 근처인지 확인
+        function isNearNpc() {
+
+            const dx = player.x + player.width / 2
+                - (npc.x + npc.width / 2);
+
+            const dy = player.y + player.height / 2
+                - (npc.y + npc.height / 2);
+
+            return Math.sqrt(dx * dx + dy * dy) < 70;
+        }
+
+        // 보석 버리기 함수
+function dropGem() {
+
+    if (!questStarted || showDialog || gameClear) return;
+    if (gemCount <= 0) return;
+
+    const gem = gems.find(g => g.taken);
+
+    if (gem) {
+
+        // 플레이어 주변의 버릴 위치 후보
+        const positions = [
+            { x: player.x + 45, y: player.y + 14 },
+            { x: player.x - 25, y: player.y + 14 },
+            { x: player.x + 14, y: player.y + 45 },
+            { x: player.x + 14, y: player.y - 25 }
+        ];
+
+        // 벽이 아닌 위치 찾기
+        const position = positions.find(pos => {
+
+            const col = Math.floor(pos.x / tileSize);
+            const row = Math.floor(pos.y / tileSize);
+
+            return (
+                row >= 0 &&
+                row < map.length &&
+                col >= 0 &&
+                col < map[0].length &&
+                map[row][col] === 0
+            );
+        });
+
+        // 안전한 위치가 있을 때만 버리기
+        if (position) {
+
+            gem.x = position.x;
+            gem.y = position.y;
+
+            gem.taken = false;
+            gemCount--;
+        }
+    }
+}
+        // 보석 그리기
+        function drawGems() {
+
+            if (!questStarted) return;
+
+            for (let gem of gems) {
+
+                if (gem.taken) continue;
+
+                ctx.fillStyle = "gold";
+                ctx.fillRect(gem.x - 10, gem.y - 10, 20, 20);
+
+                // 보석 테두리
+                ctx.strokeStyle = "orange";
+                ctx.strokeRect(gem.x - 10, gem.y - 10, 20, 20);
+            }
+        }
+
+        // 보석 획득 확인
+        function checkGems() {
+
+            if (!questStarted || showDialog || gameClear) return;
+
+            for (let gem of gems) {
+
+                const dx = player.x + player.width / 2 - gem.x;
+                const dy = player.y + player.height / 2 - gem.y;
+
+                const distance = Math.sqrt(dx * dx + dy * dy);
+
+                if (!gem.taken && distance < 25) {
+
+                    gem.taken = true;
+                    gemCount++;
+                }
+            }
+        }
+
+        // NPC 대화
+        function talkToNPC() {
+
+            if (gameClear) return;
+
+            if (showDialog) {
+
+                if (dialogType === "choice") return;
+
+                showDialog = false;
+                return;
+            }
+
+            if (!isNearNpc()) return;
+
+            if (!questStarted) {
+
+                message = "보석 3개를 모아 줄래?";
+                dialogType = "choice";
+                showDialog = true;
+
+            } else if (gemCount === 3) {
+
+                gameClear = true;
+                return;
+
+            } else {
+
+                message = "보석이 " + (3 - gemCount) + "개 남았어!";
+                dialogType = "normal";
+                showDialog = true;
+            }
+        }
+
+        // 대화창 그리기
+        function drawDialog() {
+
+            if (!showDialog) return;
+
+            ctx.fillStyle = "black";
+            ctx.fillRect(40, 330, 560, 100);
+
+            ctx.fillStyle = "white";
+            ctx.font = "18px Arial";
+
+            ctx.fillText("NPC : " + message, 60, 370);
+
+            if (dialogType === "choice") {
+
+                ctx.fillText("Y : 퀘스트 수락", 60, 410);
+                ctx.fillText("N : 퀘스트 거부", 300, 410);
+
+            } else {
+
+                ctx.fillText("Space : 닫기", 60, 410);
+            }
+        }
+
+        // 게임 정보 표시
+        function drawInfo() {
+
+            ctx.fillStyle = "white";
+            ctx.fillRect(0, 400, 640, 80);
+
+            ctx.fillStyle = "black";
+            ctx.font = "18px Arial";
+
+            ctx.fillText("보석 : " + gemCount + "/3", 20, 435);
+
+            let goal = questStarted
+                ? "보석을 모으세요"
+                : "NPC를 만나세요";
+
+            if (gemCount === 3) {
+                goal = "NPC에게 돌아가세요!";
+            }
+
+            ctx.fillText(goal, 170, 435);
+
+            ctx.font = "14px Arial";
+
+            ctx.fillText(
+                "방향키 이동 / Space 대화 / G 보석 버리기 / R 재시작",
+                20,
+                465
+            );
+        }
+
+        // 게임 클리어 화면
+        function drawClear() {
+
+            if (!gameClear) return;
+
+            ctx.fillStyle = "white";
+            ctx.fillRect(70, 130, 500, 180);
+
+            ctx.strokeStyle = "black";
+            ctx.strokeRect(70, 130, 500, 180);
+
+            ctx.textAlign = "center";
+
+            ctx.fillStyle = "black";
+            ctx.font = "32px Arial";
+            ctx.fillText("게임을 클리어!", 320, 200);
+
+            ctx.font = "20px Arial";
+            ctx.fillText("보석 3개 수집 성공!", 320, 245);
+            ctx.fillText("R 키 : 다시 시작", 320, 280);
+
+            ctx.textAlign = "left";
+        }
+
+        // 게임 반복 실행
+        function gameLoop() {
+
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+            movePlayer();
+
+            checkGems();
+
+            drawMap();
+            drawGems();
+            drawNPC();
+            drawPlayer();
+            drawInfo();
+            drawDialog();
+            drawClear();
+
+            requestAnimationFrame(gameLoop);
+        }
+
+        // 게임 시작
+        gameLoop();
+
+    </script>
+</body>
+
+</html>
