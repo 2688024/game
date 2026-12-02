@@ -1,0 +1,278 @@
+<!DOCTYPE html>
+<html lang="ko">
+
+<head>
+    <meta charset="UTF-8">
+    <title>벽돌깨기 게임</title>
+
+    <style>
+        body {
+            text-align: center;
+            font-family: Arial;
+        }
+
+        canvas {
+            border: 2px solid black;
+            background: #f9f9f9;
+        }
+    </style>
+</head>
+
+<body>
+
+    <h1>벽돌깨기 게임</h1>
+
+    <p>
+        점수: <span id="score">0</span> |
+        목숨: <span id="lives">3</span>
+    </p>
+
+    <p>조작: ← / → 방향키 이동 | Space 공 발사</p>
+
+    <canvas id="gameCanvas" width="600" height="400"></canvas>
+<script>
+    const canvas = document.getElementById("gameCanvas");
+    const ctx = canvas.getContext("2d");
+
+    const scoreText = document.getElementById("score");
+    const livesText = document.getElementById("lives");
+
+    let score = 0;
+    let lives = 3;
+    let isGameOver = false;
+    let isBallLaunched = false; // [기능 1] 공 발사 대기 상태 여부
+
+    const paddle = {
+        x: canvas.width / 2 - 50,
+        y: canvas.height - 30,
+        width: 100,
+        height: 12,
+        speed: 7
+    };
+
+    function drawPaddle() {
+        ctx.fillStyle = "#333";
+        ctx.fillRect(paddle.x, paddle.y, paddle.width, paddle.height);
+    }
+
+    const keys = {};
+
+    document.addEventListener("keydown", function (event) {
+        if (event.code === "Space") {
+            event.preventDefault();
+            // [기능 1] 대기 중일 때 Space 키를 누르면 공 발사
+            if (!isBallLaunched && !isGameOver) {
+                isBallLaunched = true;
+            }
+        }
+        keys[event.key] = true;
+    });
+
+    document.addEventListener("keyup", function (event) {
+        keys[event.key] = false;
+    });
+
+    function movePaddle() {
+        if (keys["ArrowLeft"]) {
+            paddle.x -= paddle.speed;
+        }
+        if (keys["ArrowRight"]) {
+            paddle.x += paddle.speed;
+        }
+        if (paddle.x < 0) {
+            paddle.x = 0;
+        }
+        if (paddle.x + paddle.width > canvas.width) {
+            paddle.x = canvas.width - paddle.width;
+        }
+    }
+
+    const ball = {
+        x: canvas.width / 2,
+        y: paddle.y - 8,
+        radius: 8,
+        speed: 5.5, // 전체 공 속도 유지용 기준값
+        dx: 3.5,
+        dy: -4.2
+    };
+
+    function drawBall() {
+        ctx.beginPath();
+        ctx.arc(ball.x, ball.y, ball.radius, 0, Math.PI * 2);
+        ctx.fillStyle = "tomato";
+        ctx.fill();
+    }
+
+    function moveBall() {
+        if (isGameOver) return;
+
+        // [기능 1] 발사 전에는 패들 중앙 위에 붙어서 함께 이동
+        if (!isBallLaunched) {
+            ball.x = paddle.x + paddle.width / 2;
+            ball.y = paddle.y - ball.radius;
+            return;
+        }
+
+        ball.x += ball.dx;
+        ball.y += ball.dy;
+
+        if (ball.x - ball.radius < 0 || ball.x + ball.radius > canvas.width) {
+            ball.dx *= -1;
+        }
+
+        if (ball.y - ball.radius < 0) {
+            ball.dy *= -1;
+        }
+
+        // 패들 충돌 체크
+        if (
+            ball.x + ball.radius > paddle.x &&
+            ball.x - ball.radius < paddle.x + paddle.width &&
+            ball.y + ball.radius > paddle.y &&
+            ball.y - ball.radius < paddle.y + paddle.height &&
+            ball.dy > 0
+        ) {
+            // [기능 2] 패들 중심에서 떨어진 비율(-1 ~ 1)을 계산해 반사 각도 조절
+            const hitPoint = (ball.x - (paddle.x + paddle.width / 2)) / (paddle.width / 2);
+            const maxBounceAngle = Math.PI / 3; // 최대 60도까지 꺾임
+            const bounceAngle = hitPoint * maxBounceAngle;
+
+            ball.dx = ball.speed * Math.sin(bounceAngle);
+            ball.dy = -ball.speed * Math.cos(bounceAngle);
+        }
+
+        if (ball.y - ball.radius > canvas.height) {
+            lives--;
+            livesText.textContent = lives;
+
+            if (lives <= 0) {
+                isGameOver = true;
+                gameOver();
+            } else {
+                resetBallAndPaddle();
+            }
+        }
+    }
+
+    function resetBallAndPaddle() {
+        isBallLaunched = false; // 다시 발사 대기 상태로 전환
+        paddle.x = canvas.width / 2 - paddle.width / 2;
+        ball.x = paddle.x + paddle.width / 2;
+        ball.y = paddle.y - ball.radius;
+        ball.dx = 3.5;
+        ball.dy = -4.2;
+    }
+
+    const brick = {
+        row: 4,
+        column: 8,
+        width: 60,
+        height: 20,
+        padding: 10,
+        offsetTop: 40,
+        offsetLeft: 25,
+    };
+
+    const bricks = [];
+    let brokenBricksCount = 0;
+
+    for (let r = 0; r < brick.row; r++) {
+        bricks[r] = [];
+        for (let c = 0; c < brick.column; c++) {
+            bricks[r][c] = {
+                x: 0,
+                y: 0,
+                visible: true
+            };
+        }
+    }
+
+    function gameOver() {
+        alert("게임 오버!");
+        document.location.reload();
+    }
+
+    function drawBricks() {
+        for (let r = 0; r < brick.row; r++) {
+            for (let c = 0; c < brick.column; c++) {
+                const b = bricks[r][c];
+
+                if (b.visible) {
+                    const brickX = c * (brick.width + brick.padding) + brick.offsetLeft;
+                    const brickY = r * (brick.height + brick.padding) + brick.offsetTop;
+
+                    b.x = brickX;
+                    b.y = brickY;
+
+                    ctx.fillStyle = "#3498db";
+                    ctx.fillRect(brickX, brickY, brick.width, brick.height);
+                }
+            }
+        }
+    }
+
+    function checkBrickCollision() {
+        for (let r = 0; r < brick.row; r++) {
+            for (let c = 0; c < brick.column; c++) {
+                const b = bricks[r][c];
+
+                if (b.visible) {
+                    if (
+                        ball.x + ball.radius > b.x &&
+                        ball.x - ball.radius < b.x + brick.width &&
+                        ball.y + ball.radius > b.y &&
+                        ball.y - ball.radius < b.y + brick.height
+                    ) {
+                        ball.dy *= -1;
+                        b.visible = false;
+                        
+                        score++;
+                        scoreText.textContent = score;
+                        
+                        brokenBricksCount++;
+                        if (brokenBricksCount === brick.row * brick.column) {
+                            gameClear();
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    function gameClear() {
+        isGameOver = true;
+        alert("축하합니다! 모든 벽돌을 깼습니다!");
+        document.location.reload();
+    }
+
+    // [기능 1] 발사 대기 중일 때 화면 안내 문구 표시
+    function drawReadyMessage() {
+        if (!isBallLaunched && !isGameOver) {
+            ctx.font = "18px Arial";
+            ctx.fillStyle = "#555";
+            ctx.textAlign = "center";
+            ctx.fillText("Space 키를 눌러 공을 발사하세요!", canvas.width / 2, canvas.height / 2 + 40);
+        }
+    }
+
+    function drawGame() {
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        drawPaddle();
+        movePaddle(); 
+
+        drawBall();
+        moveBall();
+
+        drawBricks();
+        checkBrickCollision();
+        drawReadyMessage();
+            
+        requestAnimationFrame(drawGame);
+    }
+
+    drawGame();
+</script>
+
+</body>
+
+</html>
